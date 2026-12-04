@@ -28,8 +28,13 @@ import {
   SHOPIFY_POPUP_CONNECTED_MESSAGE,
   type ShopifyPopupConnectedMessage,
 } from '@/lib/shopify/popup-session'
-import { SHOPIFY_CONNECT_BROADCAST } from '@/lib/shopify/finish-popup'
-import { offhrsAppOrigin } from '@/lib/shopify/connect-popup-url'
+import { finishShopifyConnectPopup, SHOPIFY_CONNECT_BROADCAST } from '@/lib/shopify/finish-popup'
+import {
+  isShopifyConnectPopupShell,
+  offhrsAppOrigin,
+  SHOPIFY_CONNECT_POPUP_NAME,
+  tryCloseConnectPopup,
+} from '@/lib/shopify/connect-popup-url'
 
 type ChannelStatus = {
   connected: boolean
@@ -71,12 +76,14 @@ type Props = {
   host: string
   idTokenQuery: string | null
   connectedQuery: string | null
+  /** Set when AccountConnection popup lands on /shopify — show close shell only. */
+  connectPopupQuery?: string | null
   billingQuery: string | null
   errorQuery: string | null
 }
 
 export function ShopifyChannelHome(props: Props) {
-  const { host, connectedQuery, billingQuery, errorQuery, idTokenQuery } = props
+  const { host, connectedQuery, connectPopupQuery, billingQuery, errorQuery, idTokenQuery } = props
   const shop = props.shop || shopDomainFromHostParam(host) || ''
   const [status, setStatus] = useState<ChannelStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -88,6 +95,7 @@ export function ShopifyChannelHome(props: Props) {
   const [lastSyncSummary, setLastSyncSummary] = useState<LastSyncSummary | null>(null)
   const [importingPublished, setImportingPublished] = useState(false)
   const clientReconcileAttempts = useRef(0)
+  const [connectPopupShell, setConnectPopupShell] = useState(false)
 
   const channelFetch = useCallback(
     async (input: string, init?: RequestInit) => {
@@ -420,12 +428,35 @@ export function ShopifyChannelHome(props: Props) {
     importingPublished,
   ])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const flaggedPopup = connectPopupQuery === '1' || isShopifyConnectPopupShell()
+    if (!flaggedPopup) return
+    setConnectPopupShell(true)
+    let cancelled = false
+    let timer: number | undefined
+    void (async () => {
+      await finishShopifyConnectPopup({ shop: shop || 'unknown' })
+      if (cancelled) return
+      timer = window.setInterval(() => {
+        if (tryCloseConnectPopup() && timer) window.clearInterval(timer)
+      }, 250)
+      window.setTimeout(() => {
+        if (timer) window.clearInterval(timer)
+      }, 4000)
+    })()
+    return () => {
+      cancelled = true
+      if (timer) window.clearInterval(timer)
+    }
+  }, [shop, connectPopupQuery, connectedQuery])
+
   function openConnectPopup() {
     // Absolute offhrs.app URL — relative paths open under admin.shopify.com and cannot window.close().
     const bridge = `${offhrsAppOrigin()}/partners/shopify-connect?shop=${encodeURIComponent(shop)}${
       host ? `&host=${encodeURIComponent(host)}` : ''
     }`
-    window.open(bridge, 'offhrs-connect', 'width=640,height=720')
+    window.open(bridge, SHOPIFY_CONNECT_POPUP_NAME, 'width=640,height=720')
   }
 
   async function connectAccount() {
@@ -620,6 +651,35 @@ export function ShopifyChannelHome(props: Props) {
           <Banner tone="critical" title="Missing shop">
             <p>Open this app from Shopify Admin → Sales channels → offhrs.</p>
           </Banner>
+        </Page>
+      </AppProvider>
+    )
+  }
+
+  // Duplicate connect window (often Admin chrome) — never render full channel UI here.
+  if (
+    connectPopupShell ||
+    connectPopupQuery === '1' ||
+    (typeof window !== 'undefined' && isShopifyConnectPopupShell())
+  ) {
+    return (
+      <AppProvider i18n={enTranslations}>
+        <Page title="offhrs">
+          <BlockStack gap="400">
+            <Banner tone="success" title="Connected">
+              <p>
+                Your Shopify Admin tab has the connection. Close this window to continue (browsers
+                block auto-close for some Admin windows).
+              </p>
+            </Banner>
+            <Button variant="primary" onClick={() => tryCloseConnectPopup()}>
+              Close this window
+            </Button>
+            <Text as="p" tone="subdued" variant="bodySm">
+              If the button does nothing, use the browser tab × — the Sales channels → offhrs tab
+              behind this one is ready.
+            </Text>
+          </BlockStack>
         </Page>
       </AppProvider>
     )

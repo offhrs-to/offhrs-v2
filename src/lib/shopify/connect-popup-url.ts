@@ -12,6 +12,8 @@ export function offhrsAppOrigin(): string {
   return 'https://offhrs.app'
 }
 
+export const SHOPIFY_CONNECT_POPUP_NAME = 'offhrs-connect'
+
 /** True when this document is served under Shopify Admin’s /apps/… chrome. */
 export function isShopifyAdminAppChrome(): boolean {
   if (typeof window === 'undefined') return false
@@ -20,41 +22,38 @@ export function isShopifyAdminAppChrome(): boolean {
 }
 
 /**
- * Leave the connect completion UI: close a real popup, or navigate Admin back to channel home.
+ * True when this window was opened as the AccountConnection popup (or still has an opener).
+ * Full channel UI must not render here — browsers often block window.close() on Admin chrome.
  */
-export function exitShopifyConnectUi(opts: {
-  shop: string
-  host?: string | null
-  error?: string | null
-}): void {
+export function isShopifyConnectPopupShell(): boolean {
+  if (typeof window === 'undefined') return false
+  if (window.name === SHOPIFY_CONNECT_POPUP_NAME) return true
+  try {
+    if (window.opener && !window.opener.closed) return true
+  } catch {
+    // cross-origin opener still means we're a popup
+    return true
+  }
+  return false
+}
+
+/** Keep trying to close; focus opener so the merchant sees the real Admin tab. */
+export function tryCloseConnectPopup(): boolean {
+  try {
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.focus()
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
   try {
     window.close()
   } catch {
     // ignore
   }
-  if (typeof window !== 'undefined' && window.closed) return
-
-  const params = new URLSearchParams()
-  if (opts.shop) params.set('shop', opts.shop)
-  if (opts.host) params.set('host', opts.host)
-  if (opts.error) params.set('shopify_error', opts.error)
-  else params.set('shopify_connected', '1')
-
-  if (isShopifyAdminAppChrome()) {
-    // e.g. /store/x/apps/offhrs-1/shopify/popup-done → /store/x/apps/offhrs-1/shopify
-    const homePath = window.location.pathname.replace(/\/shopify\/popup-done\/?$/, '/shopify')
-    const target = `${homePath}?${params.toString()}`
-    try {
-      if (window.top && window.top !== window) {
-        window.top.location.assign(target)
-        return
-      }
-    } catch {
-      // fall through
-    }
-    window.location.replace(target)
-    return
-  }
-
-  window.location.replace(`${offhrsAppOrigin()}/shopify?${params.toString()}`)
+  return Boolean(typeof window !== 'undefined' && window.closed)
 }

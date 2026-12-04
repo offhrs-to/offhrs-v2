@@ -98,7 +98,7 @@ async function finalizeShopLink(opts: {
       shop,
       host,
       popup: true,
-      query: 'shopify_connected=1',
+      query: 'shopify_connected=1&connect_popup=1',
     })
   }
 

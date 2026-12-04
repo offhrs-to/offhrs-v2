@@ -3,17 +3,17 @@
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { finishShopifyConnectPopup } from '@/lib/shopify/finish-popup'
-import { exitShopifyConnectUi } from '@/lib/shopify/connect-popup-url'
+import { tryCloseConnectPopup } from '@/lib/shopify/connect-popup-url'
 
 function PopupDoneInner() {
   const searchParams = useSearchParams()
   const shop = searchParams.get('shop') ?? ''
-  const host = searchParams.get('host') ?? ''
   const err = searchParams.get('shopify_error')
   const [status, setStatus] = useState<'closing' | 'stuck'>('closing')
 
   useEffect(() => {
     let cancelled = false
+    let retryTimer: number | undefined
     let stuckTimer: number | undefined
 
     async function finish() {
@@ -24,21 +24,27 @@ function PopupDoneInner() {
       if (cancelled) return
       if (result.closed) return
 
-      // Real popup blocked, or this page loaded inside Admin app chrome — leave UI.
+      // Never navigate into the full channel home inside this window — that leaves a stuck Admin copy.
+      let attempts = 0
+      retryTimer = window.setInterval(() => {
+        attempts += 1
+        if (tryCloseConnectPopup() || attempts >= 16) {
+          if (retryTimer) window.clearInterval(retryTimer)
+        }
+      }, 250)
+
       stuckTimer = window.setTimeout(() => {
-        if (cancelled || window.closed) return
-        setStatus('stuck')
-        // Auto-navigate away from Admin-hosted popup-done (close is impossible there).
-        exitShopifyConnectUi({ shop, host, error: err })
-      }, 600)
+        if (!cancelled && !window.closed) setStatus('stuck')
+      }, 900)
     }
 
     void finish()
     return () => {
       cancelled = true
+      if (retryTimer) window.clearInterval(retryTimer)
       if (stuckTimer) window.clearTimeout(stuckTimer)
     }
-  }, [shop, host, err])
+  }, [shop, err])
 
   return (
     <div
@@ -59,11 +65,12 @@ function PopupDoneInner() {
       {status === 'stuck' ? (
         <div style={{ marginTop: 16 }}>
           <p style={{ fontSize: 14, color: '#6d7175' }}>
-            If this stays open, continue below — your Shopify Admin tab has the connection.
+            Close this window with the browser tab ×. Your other Shopify Admin tab (Sales channels →
+            offhrs) already has the connection.
           </p>
           <button
             type="button"
-            onClick={() => exitShopifyConnectUi({ shop, host, error: err })}
+            onClick={() => tryCloseConnectPopup()}
             style={{
               marginTop: 12,
               padding: '10px 16px',
@@ -74,7 +81,7 @@ function PopupDoneInner() {
               fontSize: 14,
             }}
           >
-            Continue to offhrs
+            Try close again
           </button>
         </div>
       ) : null}

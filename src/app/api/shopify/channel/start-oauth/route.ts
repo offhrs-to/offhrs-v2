@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
         doneUrl: shopifyPopupDoneUrl(request, {
           shop,
           host,
-          query: 'shopify_connected=1',
+          query: 'shopify_connected=1&connect_popup=1',
         }),
       })
     }
@@ -107,7 +107,7 @@ export async function POST(request: NextRequest) {
           doneUrl: shopifyPopupDoneUrl(request, {
             shop,
             host,
-            query: 'shopify_connected=1',
+            query: 'shopify_connected=1&connect_popup=1',
           }),
         })
       }

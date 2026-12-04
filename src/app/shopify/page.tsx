@@ -63,6 +63,7 @@ export default async function ShopifyAdminPage({
       host={host}
       idTokenQuery={idToken}
       connectedQuery={asString(params.shopify_connected) ?? null}
+      connectPopupQuery={asString(params.connect_popup) ?? null}
       billingQuery={asString(params.shopify_billing) ?? null}
       errorQuery={asString(params.shopify_error) ?? null}
     />
