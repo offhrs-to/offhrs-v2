@@ -29,6 +29,7 @@ import {
   type ShopifyPopupConnectedMessage,
 } from '@/lib/shopify/popup-session'
 import { SHOPIFY_CONNECT_BROADCAST } from '@/lib/shopify/finish-popup'
+import { offhrsAppOrigin } from '@/lib/shopify/connect-popup-url'
 
 type ChannelStatus = {
   connected: boolean
@@ -420,7 +421,8 @@ export function ShopifyChannelHome(props: Props) {
   ])
 
   function openConnectPopup() {
-    const bridge = `/partners/shopify-connect?shop=${encodeURIComponent(shop)}${
+    // Absolute offhrs.app URL — relative paths open under admin.shopify.com and cannot window.close().
+    const bridge = `${offhrsAppOrigin()}/partners/shopify-connect?shop=${encodeURIComponent(shop)}${
       host ? `&host=${encodeURIComponent(host)}` : ''
     }`
     window.open(bridge, 'offhrs-connect', 'width=640,height=720')
