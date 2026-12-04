@@ -87,7 +87,7 @@ const canDo = [
   'Publish Shopify workshop products to the offhrs app for local discovery',
   'Keep remaining seats in sync from Shopify inventory',
   'Send guests to Shopify checkout with the session pre-loaded in cart',
-  'Run Shopify Sync alone — billed through Shopify Billing on your Shopify invoice'
+  'Run Shopify Sync alone — billed through Shopify Billing on your Shopify invoice',
   'Use your partner profile address for map pins and studio location',
 ]
 
