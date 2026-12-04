@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccountConnection,
   AppProvider,
@@ -43,11 +43,19 @@ type ChannelStatus = {
   channel_connected?: boolean
   products_admin_url?: string
   bulk_publications_url?: string
+  pricing_plans_url?: string
   last_synced_at?: string | null
   plan_label?: string
   partner_business_name?: string | null
   partner_email?: string | null
   needs_scope_update?: boolean
+  auto_reconcile?: {
+    attempted?: boolean
+    upserted?: number
+    skipped?: number
+    warning?: string
+    error?: string
+  }
 }
 
 type LastSyncSummary = {
@@ -77,6 +85,8 @@ export function ShopifyChannelHome(props: Props) {
   )
   const [urlIdToken] = useState(idTokenQuery)
   const [lastSyncSummary, setLastSyncSummary] = useState<LastSyncSummary | null>(null)
+  const [importingPublished, setImportingPublished] = useState(false)
+  const clientReconcileAttempts = useRef(0)
 
   const channelFetch = useCallback(
     async (input: string, init?: RequestInit) => {
@@ -177,6 +187,28 @@ export function ShopifyChannelHome(props: Props) {
           setFlash({ tone: 'critical', text: data.error ?? 'Could not load channel status.' })
         } else {
           setStatus(data)
+          if (data.auto_reconcile?.attempted) {
+            const upserted = data.auto_reconcile.upserted ?? 0
+            if (data.auto_reconcile.warning) {
+              setLastSyncSummary({
+                upserted,
+                skipped: data.auto_reconcile.skipped ?? 0,
+                warning: data.auto_reconcile.warning,
+              })
+              setFlash({ tone: 'info', text: data.auto_reconcile.warning })
+            } else if (data.auto_reconcile.error) {
+              setFlash({ tone: 'critical', text: data.auto_reconcile.error })
+            } else if (upserted > 0) {
+              setLastSyncSummary({
+                upserted,
+                skipped: data.auto_reconcile.skipped ?? 0,
+              })
+              setFlash({
+                tone: 'success',
+                text: `Imported ${upserted} session(s) from products published to offhrs.`,
+              })
+            }
+          }
           if (data.connected && !data.session_matches) {
             const retryBoot = await ensureChannelSession()
             if (retryBoot.ok) {
@@ -330,13 +362,17 @@ export function ShopifyChannelHome(props: Props) {
   const billingActive = Boolean(status?.billing_active)
   /** AccountConnection "connected" = shop is linked (not partner cookie). */
   const connected = shopLinked
+  const publishedCount = status?.published_product_count ?? null
+  const liveSessionCount = status?.synced_session_count ?? 0
+  const publishedNotAvailable =
+    billingActive && typeof publishedCount === 'number' && publishedCount > 0 && liveSessionCount === 0
 
   const bannerStatus = useMemo(() => {
     if (needsSignIn) {
       return {
         tone: 'warning' as const,
         title: 'Finishing authentication…',
-        body: 'Your shop is linked. Tap Retry if Sync is not available yet.',
+        body: 'Your shop is linked. Tap Retry if actions are not available yet.',
       }
     }
     if (!shopLinked) {
@@ -353,12 +389,30 @@ export function ShopifyChannelHome(props: Props) {
         body: `Approve ${status?.plan_label ?? SHOPIFY_SYNC_PLAN_LABEL} (${PARTNER_TRIAL_LABEL}) on your Shopify bill to unlock listing sync.`,
       }
     }
+    if (publishedNotAvailable) {
+      return {
+        tone: 'info' as const,
+        title: importingPublished
+          ? 'Importing published products…'
+          : 'Published in Shopify — not available in offhrs yet',
+        body: importingPublished
+          ? 'Pulling workshops published to the offhrs channel into the app. This usually finishes in a few seconds.'
+          : 'Products are on the offhrs channel but have no bookable sessions yet. We import automatically when you open this page; use Refresh if dates were just fixed.',
+      }
+    }
     return {
       tone: 'success' as const,
       title: 'Channel ready',
-      body: 'Publish workshop products to offhrs from Shopify Admin. Guests book on your Shopify checkout.',
+      body: 'Publish workshop products to offhrs from Shopify Admin. They appear in the offhrs app automatically. Guests book on your Shopify checkout.',
     }
-  }, [needsSignIn, shopLinked, billingActive, status?.plan_label])
+  }, [
+    needsSignIn,
+    shopLinked,
+    billingActive,
+    status?.plan_label,
+    publishedNotAvailable,
+    importingPublished,
+  ])
 
   function openConnectPopup() {
     const bridge = `/partners/shopify-connect?shop=${encodeURIComponent(shop)}${
@@ -453,8 +507,10 @@ export function ShopifyChannelHome(props: Props) {
     }
   }
 
-  async function syncPublished() {
-    setActionLoading(true)
+  async function syncPublished(opts?: { silent?: boolean }) {
+    const silent = Boolean(opts?.silent)
+    if (!silent) setActionLoading(true)
+    setImportingPublished(true)
     try {
       await ensureChannelSession()
       let res = await channelFetch('/api/shopify/channel/sync', {
@@ -482,22 +538,26 @@ export function ShopifyChannelHome(props: Props) {
       }
       if (!res.ok) {
         if (res.status === 401) {
-          setFlash({
-            tone: 'critical',
-            text: 'Could not authorize Sync with Shopify Admin. Soft-refresh this page, then try again.',
-          })
+          if (!silent) {
+            setFlash({
+              tone: 'critical',
+              text: 'Could not authorize with Shopify Admin. Soft-refresh this page, then try again.',
+            })
+          }
           await loadStatus()
           return
         }
         if (res.status === 402 || data.needs_billing) {
-          setFlash({
-            tone: 'info',
-            text: 'Approve Shopify Sync billing first — click Start trial, then Sync again.',
-          })
+          if (!silent) {
+            setFlash({
+              tone: 'info',
+              text: 'Approve Shopify Sync billing first — click Start trial.',
+            })
+          }
           await loadStatus()
           return
         }
-        setFlash({ tone: 'critical', text: data.error ?? 'Sync failed.' })
+        if (!silent) setFlash({ tone: 'critical', text: data.error ?? 'Import failed.' })
         if (data.needs_scope_update) await loadStatus()
         return
       }
@@ -510,22 +570,40 @@ export function ShopifyChannelHome(props: Props) {
       })
       if (data.warning) {
         setFlash({ tone: 'info', text: data.warning })
-      } else {
+      } else if (!silent || upserted > 0) {
         setFlash({
           tone: 'success',
           text:
             upserted > 0
-              ? `Synced ${upserted} session(s) from products published to offhrs${
+              ? `Imported ${upserted} session(s) from products published to offhrs${
                   skipped > 0 ? ` (${skipped} skipped — usually missing date/time)` : ''
                 }.`
-              : 'Sync finished but no new sessions were written. Try Sync again, or check product dates.',
+              : 'Refresh finished but no new sessions were written. Check product date/time, then try again.',
         })
       }
       await loadStatus({ bootstrapSession: false })
     } finally {
-      setActionLoading(false)
+      setImportingPublished(false)
+      if (!silent) setActionLoading(false)
     }
   }
+
+  // If a publish→available gap remains after status auto-import, retry a few times (e.g. date just fixed).
+  useEffect(() => {
+    if (!publishedNotAvailable || loading || actionLoading || importingPublished) return
+    if (clientReconcileAttempts.current >= 3) return
+    const timer = window.setTimeout(() => {
+      clientReconcileAttempts.current += 1
+      void syncPublished({ silent: true })
+    }, clientReconcileAttempts.current === 0 ? 2_000 : 20_000)
+    return () => window.clearTimeout(timer)
+    // syncPublished closes over latest status/shop; intentional re-run when gap persists.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishedNotAvailable, loading, actionLoading, importingPublished])
+
+  useEffect(() => {
+    if (liveSessionCount > 0) clientReconcileAttempts.current = 0
+  }, [liveSessionCount])
 
   if (!shop) {
     return (
@@ -674,7 +752,7 @@ export function ShopifyChannelHome(props: Props) {
             <Layout.AnnotatedSection
               id="plan"
               title="Shopify Sync plan"
-              description="Billed on your Shopify invoice. Approve once to sync published workshops into offhrs."
+              description="Billed on your Shopify invoice. Approve once to import published workshops into offhrs. Change plans anytime without reinstalling."
             >
               <Card>
                 <BlockStack gap="300">
@@ -685,7 +763,9 @@ export function ShopifyChannelHome(props: Props) {
                     {billingActive
                       ? status?.billing_comped
                         ? 'Plan active (comped).'
-                        : `Plan active · ${status?.synced_session_count ?? 0} synced session(s).`
+                        : `Plan active · ${liveSessionCount} session${
+                            liveSessionCount === 1 ? '' : 's'
+                          } available in offhrs.`
                       : `Not subscribed. ${status?.plan_label ?? SHOPIFY_SYNC_PLAN_LABEL} · ${PARTNER_TRIAL_LABEL}.`}
                   </Text>
                   {shopLinked && !billingActive ? (
@@ -697,6 +777,13 @@ export function ShopifyChannelHome(props: Props) {
                       </Button>
                     </InlineStack>
                   ) : null}
+                  {shopLinked && billingActive && status?.pricing_plans_url ? (
+                    <InlineStack gap="200">
+                      <Button url={status.pricing_plans_url} target="_blank">
+                        Manage / change plan
+                      </Button>
+                    </InlineStack>
+                  ) : null}
                 </BlockStack>
               </Card>
             </Layout.AnnotatedSection>
@@ -705,25 +792,41 @@ export function ShopifyChannelHome(props: Props) {
               <Layout.AnnotatedSection
                 id="publishing"
                 title="Publishing"
-                description="Publish workshop products to the offhrs sales channel in Shopify Admin. Guests discover them in the offhrs app."
+                description="Publish workshop products to the offhrs sales channel in Shopify Admin. They import into the offhrs app automatically."
               >
                 <Card>
                   <BlockStack gap="300">
                     <Text as="p" variant="bodyMd">
-                      {typeof status?.published_product_count === 'number'
-                        ? `${status.published_product_count} product${
-                            status.published_product_count === 1 ? '' : 's'
+                      {typeof publishedCount === 'number'
+                        ? `${publishedCount} product${
+                            publishedCount === 1 ? '' : 's'
                           } published to the offhrs channel in Shopify`
                         : 'Shopify product count is unavailable. Open products to confirm what is published to offhrs.'}
                     </Text>
                     <Text as="p" variant="bodyMd">
-                      {status?.synced_session_count ?? 0} session
-                      {(status?.synced_session_count ?? 0) === 1 ? '' : 's'} live in the offhrs app
+                      {liveSessionCount} session
+                      {liveSessionCount === 1 ? '' : 's'} available in the offhrs app
                       {status?.channel_connected ? '' : ' · channel connection pending'}
                       {status?.last_synced_at
-                        ? ` · last sync ${new Date(status.last_synced_at).toLocaleString('en-CA', { timeZone: 'America/Toronto' })}`
+                        ? ` · last import ${new Date(status.last_synced_at).toLocaleString('en-CA', { timeZone: 'America/Toronto' })}`
                         : ''}
                     </Text>
+                    {publishedNotAvailable ? (
+                      <Banner
+                        tone="info"
+                        title={
+                          importingPublished
+                            ? 'Importing published products…'
+                            : 'Not available in offhrs yet'
+                        }
+                      >
+                        <p>
+                          {importingPublished
+                            ? 'Pulling published workshops into bookable sessions.'
+                            : 'Published in Shopify but no bookable sessions yet — usually missing session date/time on the variant. Fix the date, return here, or tap Refresh.'}
+                        </p>
+                      </Banner>
+                    ) : null}
                     <InlineStack gap="200" wrap>
                       {status?.products_admin_url ? (
                         <Button url={status.products_admin_url} target="_blank">
@@ -736,19 +839,22 @@ export function ShopifyChannelHome(props: Props) {
                         </Button>
                       ) : null}
                       {billingActive ? (
-                        <Button loading={actionLoading} onClick={() => void syncPublished()}>
-                          Sync published products
+                        <Button
+                          loading={actionLoading || importingPublished}
+                          onClick={() => void syncPublished()}
+                        >
+                          Refresh from Shopify
                         </Button>
                       ) : null}
                     </InlineStack>
                     {billingActive ? null : (
                       <Text as="p" variant="bodySm">
-                        Approve the Shopify Sync plan to sync published products into the offhrs app.
+                        Approve the Shopify Sync plan to import published products into the offhrs app.
                       </Text>
                     )}
                     {lastSyncSummary ? (
                       <Text as="p" variant="bodySm">
-                        Last Sync result: {lastSyncSummary.upserted} session(s) written
+                        Last import: {lastSyncSummary.upserted} session(s) written
                         {lastSyncSummary.skipped > 0
                           ? `; ${lastSyncSummary.skipped} skipped (usually missing session date/time)`
                           : ''}
@@ -758,8 +864,9 @@ export function ShopifyChannelHome(props: Props) {
                     ) : null}
                     <Text as="p" tone="subdued" variant="bodySm">
                       Publish products to the offhrs channel in Admin. Add a parseable session date
-                      (metafield Date / offhrs.starts_at or a Date option) so listings appear. After guests
-                      Book on Shopify, confirm the order attributes to offhrs in Admin analytics.
+                      (metafield Date / offhrs.starts_at or a Date option) so listings become available
+                      automatically. Use Refresh only if you just fixed dates. After guests Book on
+                      Shopify, confirm the order attributes to offhrs in Admin analytics.
                     </Text>
                   </BlockStack>
                 </Card>
@@ -769,7 +876,7 @@ export function ShopifyChannelHome(props: Props) {
             <Layout.AnnotatedSection
               id="marketplace"
               title="Where listings appear"
-              description="After products sync, customers discover them in the offhrs app."
+              description="After products are available in offhrs, customers discover them in the app."
             >
               <Card>
                 <BlockStack gap="200">

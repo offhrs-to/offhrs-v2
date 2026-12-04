@@ -4,21 +4,19 @@ import {
   refreshShopifyBillingFromAdmin,
   shopifySyncAllowedForVendor,
 } from '@/lib/shopify/billing'
-import { bootstrapOffhrsChannelFeeds } from '@/lib/shopify/bootstrap-channel'
 import {
   requireLinkedChannelShop,
   withChannelShopCookie,
 } from '@/lib/shopify/require-linked-channel'
-import { triggerOffhrsChannelFullSync } from '@/lib/shopify/channel-connection'
+import { reconcilePublishedChannelProducts } from '@/lib/shopify/reconcile-published'
 import {
   getValidShopAccessToken,
   loadShopifyShopByDomain,
-  syncPublishedChannelProductsForShop,
 } from '@/lib/shopify/sync-workshops'
 
 /**
- * Kick a channel full sync (published catalog) + direct channel product pull + tag fallback.
- * Used from Sales Channel Admin “Sync published products”.
+ * Kick a channel full sync (published catalog) + direct channel product pull.
+ * Used from Sales Channel Admin “Refresh from Shopify” and auto-import.
  */
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { shop?: string }
@@ -70,78 +68,38 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    await bootstrapOffhrsChannelFeeds(admin, shopRow, {
+    const result = await reconcilePublishedChannelProducts({
+      admin,
+      shopRow,
       accountName: vendor.business_name,
-      // Direct product pull below is the source of truth — don't await a duplicate feed sync.
-      triggerFullSync: false,
     })
 
-    const fresh = await loadShopifyShopByDomain(admin, shop)
-    if (!fresh?.shopify_channel_gid) {
+    if (!result.ok) {
       return NextResponse.json(
         {
-          error:
-            'Could not create the offhrs channel connection. Ensure the store has a Canada market with Online Store, then try Sync again.',
-          channel_gid: null,
+          error: result.error,
+          channel_gid: result.channel_gid ?? null,
         },
-        { status: 422 }
-      )
-    }
-
-    // Kick Shopify feed sync in the background; don't block the merchant UI on it.
-    void triggerOffhrsChannelFullSync(admin, fresh).then((feed) => {
-      if (!feed.ok) console.error('[shopify] channel sync API', feed.error)
-    })
-
-    // Publish-only: do not fall back to tag sync (would resurrect unpublished products).
-    const published = await syncPublishedChannelProductsForShop(admin, fresh)
-    const found = published.total_product_ids
-    const upserted = published.upserted
-    const skipped = published.skipped
-
-    if (found === 0) {
-      return withChannelShopCookie(
-        NextResponse.json({
-          ok: true,
-          warning:
-            'Shopify reports 0 products published to offhrs. Open the product → Publishing (sliders) → enable offhrs specifically (not only Online Store / Shop / POS), Save, then Sync again.',
-          channel_gid: fresh.shopify_channel_gid,
-          feed_ok: true,
-          published,
-          upserted,
-          skipped,
-          skipped_no_datetime: skipped,
-        }),
-        shop
-      )
-    }
-
-    if (upserted === 0) {
-      return withChannelShopCookie(
-        NextResponse.json({
-          ok: true,
-          warning: `Found ${found} published product(s) (${published.sample_titles.slice(0, 2).join('; ') || 'untitled'}) but 0 sessions synced (${skipped} skipped — usually missing session date/time). Each variant needs a full date+time like "September 30, 2026 12:00 PM", a Date metafield, or offhrs.starts_at. Details also appear as product feedback in Shopify Admin.`,
-          channel_gid: fresh.shopify_channel_gid,
-          feed_ok: true,
-          published,
-          upserted,
-          skipped,
-          skipped_no_datetime: skipped,
-        }),
-        shop
+        { status: result.status ?? 500 }
       )
     }
 
     return withChannelShopCookie(
       NextResponse.json({
         ok: true,
-        channel_gid: fresh.shopify_channel_gid,
+        channel_gid: result.channel_gid,
         feed_ok: true,
         feed_error: null,
-        published,
-        upserted,
-        skipped,
-        skipped_no_datetime: skipped,
+        warning: result.warning,
+        upserted: result.upserted,
+        skipped: result.skipped,
+        skipped_no_datetime: result.skipped,
+        published: {
+          upserted: result.upserted,
+          channel_product_ids: result.found,
+          skipped: result.skipped,
+          sample_titles: result.sample_titles,
+        },
       }),
       shop
     )

@@ -78,8 +78,8 @@ const steps = [
   },
   {
     n: '07',
-    title: 'Sync and go live',
-    body: 'In Sales channels → offhrs, tap Sync published products (feeds keep products and inventory updated afterward). Guests see your workshops in the offhrs app and tap Book on Shopify to open a cart permalink and checkout on your store.',
+    title: 'Go live in the offhrs app',
+    body: 'Return to Sales channels → offhrs. Published workshops import into the app automatically (no Sync click required). Use Refresh from Shopify only if you just fixed dates or inventory. Guests see your workshops in the offhrs app and tap Book on Shopify to open a cart permalink and checkout on your store.',
   },
 ]
 
@@ -87,7 +87,7 @@ const canDo = [
   'Publish Shopify workshop products to the offhrs app for local discovery',
   'Keep remaining seats in sync from Shopify inventory',
   'Send guests to Shopify checkout with the session pre-loaded in cart',
-  'Run Sync alone — billed through Shopify Billing on your Shopify invoice',
+  'Run Shopify Sync alone — billed through Shopify Billing on your Shopify invoice'
   'Use your partner profile address for map pins and studio location',
 ]
 

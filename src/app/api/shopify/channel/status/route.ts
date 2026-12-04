@@ -9,6 +9,7 @@ import {
   shopifySyncAllowedForVendor,
   isShopifySyncCompedShop,
   refreshShopifyBillingFromAdmin,
+  shopifyAppPricingPlansUrl,
 } from '@/lib/shopify/billing'
 import { vendorHasFullLicensePlan } from '@/lib/partner-access'
 import {
@@ -21,6 +22,10 @@ import {
   shopifyAdminBulkPublicationsUrl,
   shopifyAdminProductsUrl,
 } from '@/lib/shopify/conventions'
+import {
+  reconcilePublishedChannelProducts,
+  shouldAutoReconcilePublishedGap,
+} from '@/lib/shopify/reconcile-published'
 import {
   countProductsPublishedToOffhrsChannel,
   getValidShopAccessToken,
@@ -117,13 +122,86 @@ export async function GET(request: NextRequest) {
   }
 
   let publishedProductCount: number | null = null
+  let syncedSessionCount = count ?? 0
+  let lastSyncedAt = shopRow.last_synced_at as string | null
+  let autoReconcile: {
+    attempted: boolean
+    upserted?: number
+    skipped?: number
+    warning?: string
+    error?: string
+  } = { attempted: false }
+
+  let fullShop = null as Awaited<ReturnType<typeof loadShopifyShopByDomain>>
   try {
-    const fullShop = await loadShopifyShopByDomain(admin, shop)
+    fullShop = await loadShopifyShopByDomain(admin, shop)
     if (fullShop) {
       publishedProductCount = await countProductsPublishedToOffhrsChannel(admin, fullShop)
     }
   } catch (e) {
     console.error('[shopify] published product count', e)
+  }
+
+  // App Store 2.1.4: publish-to-channel must become available without a Sync click.
+  // When Shopify shows published products but offhrs has 0 live sessions, import now.
+  if (
+    fullShop &&
+    shouldAutoReconcilePublishedGap({
+      billingActive,
+      publishedProductCount,
+      syncedSessionCount,
+      lastSyncedAt,
+    })
+  ) {
+    autoReconcile = { attempted: true }
+    try {
+      const result = await reconcilePublishedChannelProducts({
+        admin,
+        shopRow: fullShop,
+        accountName: vendor?.business_name,
+      })
+      if (result.ok) {
+        autoReconcile = {
+          attempted: true,
+          upserted: result.upserted,
+          skipped: result.skipped,
+          warning: result.warning,
+        }
+      } else {
+        autoReconcile = { attempted: true, error: result.error }
+      }
+      const [{ count: recount }, { data: syncMeta }, refreshedShop] = await Promise.all([
+        admin
+          .from('events')
+          .select('*', { count: 'exact', head: true })
+          .eq('vendor_profile_id', shopRow.vendor_id)
+          .eq('listing_source', 'shopify')
+          .neq('booking_status', 'archived'),
+        admin
+          .from('vendor_shopify_shops')
+          .select('last_synced_at, shopify_channel_gid')
+          .eq('shop_domain', shop)
+          .maybeSingle(),
+        loadShopifyShopByDomain(admin, shop),
+      ])
+      syncedSessionCount = recount ?? syncedSessionCount
+      lastSyncedAt = (syncMeta?.last_synced_at as string | null) ?? lastSyncedAt
+      if (syncMeta?.shopify_channel_gid) {
+        fullShop = refreshedShop ?? fullShop
+      }
+      if (refreshedShop) {
+        publishedProductCount = await countProductsPublishedToOffhrsChannel(
+          admin,
+          refreshedShop
+        ).catch(() => publishedProductCount)
+      }
+    } catch (e) {
+      console.error('[shopify] auto-reconcile published products', e)
+      autoReconcile = {
+        attempted: true,
+        error: e instanceof Error ? e.message : 'Auto-import failed',
+      }
+    }
   }
 
   const res = NextResponse.json({
@@ -132,15 +210,18 @@ export async function GET(request: NextRequest) {
     shop_domain: shopRow.shop_domain,
     scope: shopRow.scope,
     sync_enabled: shopRow.sync_enabled,
-    last_synced_at: shopRow.last_synced_at,
+    last_synced_at: lastSyncedAt,
     installed_at: shopRow.installed_at,
-    synced_session_count: count ?? 0,
-    published_session_count: count ?? 0,
+    synced_session_count: syncedSessionCount,
+    published_session_count: syncedSessionCount,
     published_product_count: publishedProductCount,
-    channel_connected: Boolean(shopRow.shopify_channel_gid),
-    channel_gid: shopRow.shopify_channel_gid ?? null,
+    channel_connected: Boolean(
+      fullShop?.shopify_channel_gid ?? shopRow.shopify_channel_gid
+    ),
+    channel_gid: fullShop?.shopify_channel_gid ?? shopRow.shopify_channel_gid ?? null,
     products_admin_url: shopifyAdminProductsUrl(shopRow.shop_domain),
     bulk_publications_url: shopifyAdminBulkPublicationsUrl(shopRow.shop_domain),
+    pricing_plans_url: shopifyAppPricingPlansUrl(shopRow.shop_domain),
     billing_status: billingStatus ?? 'none',
     billing_active: billingActive,
     billing_confirmed_at: shopRow.billing_confirmed_at,
@@ -155,6 +236,7 @@ export async function GET(request: NextRequest) {
     partner_email: null,
     needs_scope_update: !shopHasStorefrontTokenScope(shopRow.scope),
     granted_scope: shopRow.scope ?? null,
+    auto_reconcile: autoReconcile,
   })
 
   if (sessionMatches) {
