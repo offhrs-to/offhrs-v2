@@ -16,7 +16,7 @@ import {
 
 /**
  * Kick a channel full sync (published catalog) + direct channel product pull.
- * Used from Sales Channel Admin “Refresh from Shopify” and auto-import.
+ * Used from Sales Channel Admin “Sync published products” and auto-import.
  */
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { shop?: string }

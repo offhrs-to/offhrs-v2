@@ -79,7 +79,7 @@ const steps = [
   {
     n: '07',
     title: 'Go live in the offhrs app',
-    body: 'Return to Sales channels → offhrs. Published workshops import into the app automatically (no Sync click required). Use Refresh from Shopify only if you just fixed dates or inventory. Guests see your workshops in the offhrs app and tap Book on Shopify to open a cart permalink and checkout on your store.',
+    body: 'Return to Sales channels → offhrs. Published workshops import into the app automatically (no Sync click required). Use Sync published products only if you just fixed dates or inventory. Guests see your workshops in the offhrs app and tap Book on Shopify to open a cart permalink and checkout on your store.',
   },
 ]
 

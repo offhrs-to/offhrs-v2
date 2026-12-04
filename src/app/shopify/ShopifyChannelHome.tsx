@@ -205,7 +205,7 @@ export function ShopifyChannelHome(props: Props) {
               })
               setFlash({
                 tone: 'success',
-                text: `Imported ${upserted} session(s) from products published to offhrs.`,
+                text: `Synced ${upserted} session(s) from products published to offhrs.`,
               })
             }
           }
@@ -346,6 +346,11 @@ export function ShopifyChannelHome(props: Props) {
         tone: 'critical',
         text: 'Sync charge was declined. You can request approval again.',
       })
+    } else if (billingQuery === 'free') {
+      setFlash({
+        tone: 'info',
+        text: 'Free plan selected. Choose offhrs sync under Manage / change plan to unlock listing sync.',
+      })
     } else if (billingQuery) {
       setFlash({ tone: 'info', text: `Billing status: ${decodeURIComponent(billingQuery)}` })
     } else if (errorQuery) {
@@ -397,7 +402,7 @@ export function ShopifyChannelHome(props: Props) {
           : 'Published in Shopify — not available in offhrs yet',
         body: importingPublished
           ? 'Pulling workshops published to the offhrs channel into the app. This usually finishes in a few seconds.'
-          : 'Products are on the offhrs channel but have no bookable sessions yet. We import automatically when you open this page; use Refresh if dates were just fixed.',
+          : 'Products are on the offhrs channel but have no bookable sessions yet. We import automatically when you open this page; use Sync if dates were just fixed.',
       }
     }
     return {
@@ -451,6 +456,12 @@ export function ShopifyChannelHome(props: Props) {
   async function startBilling() {
     setActionLoading(true)
     try {
+      // Prefer Shopify App Pricing hosted picker (works after App Pricing is enabled).
+      if (status?.pricing_plans_url) {
+        window.top!.location.href = status.pricing_plans_url
+        return
+      }
+
       // Even if session_matches was false on load, App Bridge may inject auth on this fetch.
       const res = await channelFetch('/api/shopify/channel/subscribe', {
         method: 'POST',
@@ -575,10 +586,10 @@ export function ShopifyChannelHome(props: Props) {
           tone: 'success',
           text:
             upserted > 0
-              ? `Imported ${upserted} session(s) from products published to offhrs${
+              ? `Synced ${upserted} session(s) from products published to offhrs${
                   skipped > 0 ? ` (${skipped} skipped — usually missing date/time)` : ''
                 }.`
-              : 'Refresh finished but no new sessions were written. Check product date/time, then try again.',
+              : 'Sync finished but no new sessions were written. Try Sync again, or check product dates.',
         })
       }
       await loadStatus({ bootstrapSession: false })
@@ -808,7 +819,7 @@ export function ShopifyChannelHome(props: Props) {
                       {liveSessionCount === 1 ? '' : 's'} available in the offhrs app
                       {status?.channel_connected ? '' : ' · channel connection pending'}
                       {status?.last_synced_at
-                        ? ` · last import ${new Date(status.last_synced_at).toLocaleString('en-CA', { timeZone: 'America/Toronto' })}`
+                        ? ` · last sync ${new Date(status.last_synced_at).toLocaleString('en-CA', { timeZone: 'America/Toronto' })}`
                         : ''}
                     </Text>
                     {publishedNotAvailable ? (
@@ -823,7 +834,7 @@ export function ShopifyChannelHome(props: Props) {
                         <p>
                           {importingPublished
                             ? 'Pulling published workshops into bookable sessions.'
-                            : 'Published in Shopify but no bookable sessions yet — usually missing session date/time on the variant. Fix the date, return here, or tap Refresh.'}
+                            : 'Published in Shopify but no bookable sessions yet — usually missing session date/time on the variant. Fix the date, return here, or tap Sync published products.'}
                         </p>
                       </Banner>
                     ) : null}
@@ -843,18 +854,18 @@ export function ShopifyChannelHome(props: Props) {
                           loading={actionLoading || importingPublished}
                           onClick={() => void syncPublished()}
                         >
-                          Refresh from Shopify
+                          Sync published products
                         </Button>
                       ) : null}
                     </InlineStack>
                     {billingActive ? null : (
                       <Text as="p" variant="bodySm">
-                        Approve the Shopify Sync plan to import published products into the offhrs app.
+                        Approve the Shopify Sync plan to sync published products into the offhrs app.
                       </Text>
                     )}
                     {lastSyncSummary ? (
                       <Text as="p" variant="bodySm">
-                        Last import: {lastSyncSummary.upserted} session(s) written
+                        Last Sync result: {lastSyncSummary.upserted} session(s) written
                         {lastSyncSummary.skipped > 0
                           ? `; ${lastSyncSummary.skipped} skipped (usually missing session date/time)`
                           : ''}
@@ -865,8 +876,8 @@ export function ShopifyChannelHome(props: Props) {
                     <Text as="p" tone="subdued" variant="bodySm">
                       Publish products to the offhrs channel in Admin. Add a parseable session date
                       (metafield Date / offhrs.starts_at or a Date option) so listings become available
-                      automatically. Use Refresh only if you just fixed dates. After guests Book on
-                      Shopify, confirm the order attributes to offhrs in Admin analytics.
+                      automatically. Use Sync published products only if you just fixed dates. After guests
+                      Book on Shopify, confirm the order attributes to offhrs in Admin analytics.
                     </Text>
                   </BlockStack>
                 </Card>

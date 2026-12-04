@@ -9,6 +9,7 @@ import {
 import {
   ensureVendorActiveForShopifySync,
   fetchAppSubscriptionById,
+  isShopifyFreePlanHandle,
   isShopifySyncPlanHandle,
   mapShopifySubscriptionStatus,
   persistShopifyBillingStatus,
@@ -115,7 +116,7 @@ export async function GET(request: NextRequest) {
       return billingReturnRedirect(request, shop.shop_domain, 'shopify_billing=active')
     }
 
-    // App Pricing welcome redirect: plan_handle=offhrs-sync
+    // App Pricing welcome redirect: plan_handle=offhrs-sync | free
     if (isShopifySyncPlanHandle(planHandle)) {
       const refreshed = await refreshShopifyBillingFromAdmin({
         admin,
@@ -132,6 +133,21 @@ export async function GET(request: NextRequest) {
         await ensureVendorActiveForShopifySync(admin, shop.vendor_id)
       }
       return redirectActive()
+    }
+
+    if (isShopifyFreePlanHandle(planHandle)) {
+      await refreshShopifyBillingFromAdmin({
+        admin,
+        shopId: shop.id,
+        vendorId: shop.vendor_id,
+        shopDomain: shop.shop_domain,
+        accessToken,
+      })
+      await persistShopifyBillingStatus(admin, shop.id, {
+        billingStatus: 'cancelled',
+        appSubscriptionGid: shop.app_subscription_gid ?? null,
+      })
+      return billingReturnRedirect(request, shop.shop_domain, 'shopify_billing=free')
     }
 
     // Billing API return: prefer stored subscription GID, else refresh from Admin.

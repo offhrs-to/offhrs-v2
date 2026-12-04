@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   PARTNER_TRIAL_DAYS,
+  SHOPIFY_FREE_PLAN_HANDLE,
+  SHOPIFY_SYNC_INVOICE_NAME,
   SHOPIFY_SYNC_MONTHLY_CAD,
   SHOPIFY_SYNC_PLAN_HANDLE,
   SHOPIFY_SYNC_PLAN_NAME,
@@ -90,6 +92,22 @@ export function shopifyAppPricingPlansUrl(shopDomain: string): string {
 export function isShopifySyncPlanHandle(handle: string | null | undefined): boolean {
   if (!handle?.trim()) return false
   return handle.trim().toLowerCase() === SHOPIFY_SYNC_PLAN_HANDLE
+}
+
+export function isShopifyFreePlanHandle(handle: string | null | undefined): boolean {
+  if (!handle?.trim()) return false
+  const h = handle.trim().toLowerCase()
+  return h === SHOPIFY_FREE_PLAN_HANDLE || h === 'free-test-plan' || h.startsWith('free')
+}
+
+/** True when an App Pricing / Billing API subscription name is the paid Sync plan. */
+export function isShopifySyncSubscriptionName(name: string | null | undefined): boolean {
+  if (!name?.trim()) return false
+  const n = name.trim().toLowerCase()
+  if (n === SHOPIFY_SYNC_INVOICE_NAME.toLowerCase()) return true
+  if (n === SHOPIFY_SYNC_PLAN_NAME.toLowerCase()) return true
+  // Paid plan invoice name is "offhrs sync"; avoid matching a free plan titled only "Free".
+  return /\boffhrs\s*sync\b/.test(n) || (/\bsync\b/.test(n) && !/\bfree\b/.test(n))
 }
 
 /**
@@ -372,9 +390,8 @@ export async function refreshShopifyBillingFromAdmin(opts: {
     accessToken: opts.accessToken,
   })
   const syncSub =
-    subs.find((s) => s.status === 'ACTIVE' && /sync/i.test(s.name)) ||
-    subs.find((s) => s.name === SHOPIFY_SYNC_PLAN_NAME) ||
-    subs.find((s) => s.status === 'ACTIVE') ||
+    subs.find((s) => s.status === 'ACTIVE' && isShopifySyncSubscriptionName(s.name)) ||
+    subs.find((s) => isShopifySyncSubscriptionName(s.name)) ||
     null
 
   if (syncSub && syncSub.status === 'ACTIVE') {
@@ -384,6 +401,16 @@ export async function refreshShopifyBillingFromAdmin(opts: {
     })
     await ensureVendorActiveForShopifySync(opts.admin, opts.vendorId)
     return 'active'
+  }
+
+  // Free (or other non-Sync) App Pricing plan — keep charge history, but Sync stays locked.
+  const otherActive = subs.find((s) => s.status === 'ACTIVE') || null
+  if (otherActive) {
+    await persistShopifyBillingStatus(opts.admin, opts.shopId, {
+      billingStatus: 'cancelled',
+      appSubscriptionGid: otherActive.id,
+    })
+    return 'cancelled'
   }
 
   const status = syncSub ? mapShopifySubscriptionStatus(syncSub.status) : 'none'

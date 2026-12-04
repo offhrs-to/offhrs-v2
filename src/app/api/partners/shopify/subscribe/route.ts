@@ -2,24 +2,22 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 import {
-  createShopifySyncSubscription,
   persistShopifyBillingStatus,
+  shopifyAppPricingPlansUrl,
   shopifySyncAllowedForVendor,
 } from '@/lib/shopify/billing'
-import { shopifyOAuthAppBase } from '@/lib/shopify/app-base'
 import {
-  getValidShopAccessToken,
   loadShopifyShopForVendor,
 } from '@/lib/shopify/sync-workshops'
 import { SHOPIFY_SYNC_PLAN_LABEL_WITH_TRIAL } from '@/lib/partner-pricing'
 import { NextRequest } from 'next/server'
 
 /**
- * Start Shopify Sync via Billing API (appSubscriptionCreate → confirmation URL).
- * Merchants accept/decline the charge in Shopify Admin; return hits billing/callback.
- * Satisfies App Store 1.2.2 (accept, decline, re-request after uninstall/reinstall).
+ * Start / change Shopify Sync via Shopify App Pricing plan picker.
+ * Merchants select Free or offhrs-sync on Shopify’s hosted page; welcome redirect hits billing/callback.
  */
 export async function POST(request: NextRequest) {
+  void request
   const supabase = await createClient()
   const {
     data: { user },
@@ -37,36 +35,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Connect Shopify before subscribing to Sync.' }, { status: 400 })
   }
 
-  if (await shopifySyncAllowedForVendor({ admin, vendorId: vendor.id, shopDomain: shop.shop_domain, billingStatus: shop.billing_status })) {
+  if (
+    await shopifySyncAllowedForVendor({
+      admin,
+      vendorId: vendor.id,
+      shopDomain: shop.shop_domain,
+      billingStatus: shop.billing_status,
+    })
+  ) {
     return NextResponse.json({
       already_active: true,
       billing_status: 'active',
       plan: SHOPIFY_SYNC_PLAN_LABEL_WITH_TRIAL,
+      confirmation_url: shopifyAppPricingPlansUrl(shop.shop_domain),
     })
   }
 
   try {
-    const accessToken = await getValidShopAccessToken(admin, shop)
-    const base = shopifyOAuthAppBase(request)
-    const returnUrl = `${base}/api/partners/shopify/billing/callback`
-
-    const { confirmationUrl, subscriptionGid, test } = await createShopifySyncSubscription({
-      shop: shop.shop_domain,
-      accessToken,
-      returnUrl,
-    })
-
     await persistShopifyBillingStatus(admin, shop.id, {
       billingStatus: 'pending',
-      appSubscriptionGid: subscriptionGid,
+      appSubscriptionGid: shop.app_subscription_gid ?? null,
     })
 
     return NextResponse.json({
-      confirmation_url: confirmationUrl,
+      confirmation_url: shopifyAppPricingPlansUrl(shop.shop_domain),
       billing_status: 'pending',
       plan: SHOPIFY_SYNC_PLAN_LABEL_WITH_TRIAL,
-      pricing: 'billing_api',
-      test_charge: test,
+      pricing: 'app_pricing',
     })
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Subscribe failed'

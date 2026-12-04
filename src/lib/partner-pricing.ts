@@ -28,9 +28,17 @@ export const MARKETPLACE_FREE_PLAN_NAME = 'Marketplace Only'
 
 /** Standalone Shopify Sync plan — Shopify App Pricing (handle: offhrs-sync), not Stripe. */
 export const SHOPIFY_SYNC_MONTHLY_CAD = 29
+/** Product / marketing name in offhrs UI and docs. */
 export const SHOPIFY_SYNC_PLAN_NAME = 'Shopify Sync'
+/**
+ * Partner Dashboard “Plan name for merchant invoices” (App Pricing).
+ * Avoid the word “Shopify” in invoice titles — currently “offhrs sync”.
+ */
+export const SHOPIFY_SYNC_INVOICE_NAME = 'offhrs sync'
 /** Must match Partners → public plan “Internal plan handle”. */
 export const SHOPIFY_SYNC_PLAN_HANDLE = 'offhrs-sync'
+/** App Pricing free plan handle (Partner Dashboard). */
+export const SHOPIFY_FREE_PLAN_HANDLE = 'free'
 export const SHOPIFY_SYNC_TRIAL_DAYS = PARTNER_TRIAL_DAYS
 export const SHOPIFY_SYNC_PLAN_LABEL = `$${SHOPIFY_SYNC_MONTHLY_CAD} CAD/month`
 export const SHOPIFY_SYNC_PLAN_LABEL_WITH_TRIAL = `${SHOPIFY_SYNC_PLAN_LABEL} · ${PARTNER_TRIAL_LABEL}`
