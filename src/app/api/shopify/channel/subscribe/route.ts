@@ -1,24 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { normalizeShopDomain } from '@/lib/shopify/admin-client'
+import { shopifyOAuthAppBase } from '@/lib/shopify/app-base'
 import {
   requireLinkedChannelShop,
   withChannelShopCookie,
 } from '@/lib/shopify/require-linked-channel'
 import {
+  createShopifySyncSubscription,
   persistShopifyBillingStatus,
   refreshShopifyBillingFromAdmin,
-  shopifyAppPricingPlansUrl,
   shopifySyncAllowedForVendor,
 } from '@/lib/shopify/billing'
 import { getValidShopAccessToken } from '@/lib/shopify/sync-workshops'
 
 /**
- * Start / change Sync billing from the embedded sales channel Admin UI.
- * Uses Shopify App Pricing hosted plan picker (not Billing API appSubscriptionCreate).
+ * Start Sync billing from the embedded sales channel Admin UI.
+ * Manual pricing (Billing API): appSubscriptionCreate → Shopify confirmation URL.
  */
 export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as { shop?: string; host?: string }
   const shop = normalizeShopDomain(body.shop)
+  const host = typeof body.host === 'string' ? body.host : ''
   if (!shop) {
     return NextResponse.json({ error: 'Missing shop' }, { status: 400 })
   }
@@ -36,11 +38,7 @@ export async function POST(request: NextRequest) {
     })
   ) {
     return withChannelShopCookie(
-      NextResponse.json({
-        error: 'Sync plan already active.',
-        alreadyActive: true,
-        confirmationUrl: shopifyAppPricingPlansUrl(shopRow.shop_domain),
-      }),
+      NextResponse.json({ error: 'Sync plan already active.', alreadyActive: true }, { status: 400 }),
       shop
     )
   }
@@ -58,25 +56,31 @@ export async function POST(request: NextRequest) {
     })
     if (refreshed === 'active') {
       return withChannelShopCookie(
-        NextResponse.json({
-          alreadyActive: true,
-          billing_status: 'active',
-          confirmationUrl: shopifyAppPricingPlansUrl(shopRow.shop_domain),
-        }),
+        NextResponse.json({ alreadyActive: true, billing_status: 'active' }),
         shop
       )
     }
 
-    await persistShopifyBillingStatus(admin, shopRow.id, {
-      billingStatus: 'pending',
-      appSubscriptionGid: shopRow.app_subscription_gid ?? null,
+    const base = shopifyOAuthAppBase(request)
+    const returnParams = new URLSearchParams({ shop })
+    if (host) returnParams.set('host', host)
+    const returnUrl = `${base}/api/partners/shopify/billing/callback?${returnParams.toString()}`
+
+    const { confirmationUrl, subscriptionGid } = await createShopifySyncSubscription({
+      shop: shopRow.shop_domain,
+      accessToken,
+      returnUrl,
     })
 
-    const confirmationUrl = shopifyAppPricingPlansUrl(shopRow.shop_domain)
+    await persistShopifyBillingStatus(admin, shopRow.id, {
+      billingStatus: 'pending',
+      appSubscriptionGid: subscriptionGid,
+    })
+
     return withChannelShopCookie(
       NextResponse.json({
         confirmationUrl,
-        pricing: 'app_pricing',
+        pricing: 'billing_api',
         billing_status: 'pending',
       }),
       shop

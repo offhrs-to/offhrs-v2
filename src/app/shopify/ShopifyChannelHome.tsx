@@ -456,13 +456,8 @@ export function ShopifyChannelHome(props: Props) {
   async function startBilling() {
     setActionLoading(true)
     try {
-      // Prefer Shopify App Pricing hosted picker (works after App Pricing is enabled).
-      if (status?.pricing_plans_url) {
-        window.top!.location.href = status.pricing_plans_url
-        return
-      }
-
-      // Even if session_matches was false on load, App Bridge may inject auth on this fetch.
+      // Manual pricing: Billing API confirmation URL (do not use App Pricing pricing_plans —
+      // that page 404s while the App Store listing is unpublished).
       const res = await channelFetch('/api/shopify/channel/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -788,12 +783,11 @@ export function ShopifyChannelHome(props: Props) {
                       </Button>
                     </InlineStack>
                   ) : null}
-                  {shopLinked && billingActive && status?.pricing_plans_url ? (
-                    <InlineStack gap="200">
-                      <Button url={status.pricing_plans_url} target="_blank">
-                        Manage / change plan
-                      </Button>
-                    </InlineStack>
+                  {shopLinked && billingActive ? (
+                    <Text as="p" variant="bodySm" tone="subdued">
+                      To change or re-approve the Sync charge, use Shopify Admin → Settings →
+                      Bills, or disconnect and connect again, then Start trial.
+                    </Text>
                   ) : null}
                 </BlockStack>
               </Card>
