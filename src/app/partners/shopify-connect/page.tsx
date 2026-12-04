@@ -119,10 +119,15 @@ function ShopifyConnectInner() {
         return
       }
       if (data.doneUrl || data.alreadyLinked) {
-        const notified = await finishShopifyConnectPopup({ shop })
-        if (!notified && data.doneUrl) {
+        const result = await finishShopifyConnectPopup({ shop })
+        if (result.closed) return
+        // Prefer the minimal popup-done page (never load full channel home in this window).
+        if (data.doneUrl) {
           window.location.assign(data.doneUrl)
+          return
         }
+        setConnecting(false)
+        setError(null)
         return
       }
       if (!data.authorizeUrl) {

@@ -24,13 +24,23 @@ async function readSessionTokens(): Promise<{
   return {}
 }
 
+function tryClosePopup(): boolean {
+  try {
+    window.close()
+  } catch {
+    // ignore
+  }
+  return Boolean(window.closed)
+}
+
 /**
- * Hand the partner session into the Shopify Admin iframe, then close.
+ * Hand the partner session into the Shopify Admin iframe, then close the popup.
+ * Returns whether the window closed (browsers may block close after OAuth navigations).
  */
 export async function finishShopifyConnectPopup(opts: {
   shop: string
   error?: string | null
-}): Promise<boolean> {
+}): Promise<{ closed: boolean; deliveredToOpener: boolean }> {
   const origin = window.location.origin
   const payload: ShopifyPopupConnectedMessage = {
     type: SHOPIFY_POPUP_CONNECTED_MESSAGE,
@@ -52,6 +62,11 @@ export async function finishShopifyConnectPopup(opts: {
     try {
       window.opener.postMessage(payload, origin)
       deliveredToOpener = true
+      try {
+        window.opener.focus()
+      } catch {
+        // ignore
+      }
     } catch {
       // ignore
     }
@@ -65,12 +80,12 @@ export async function finishShopifyConnectPopup(opts: {
     // ignore
   }
 
-  if (deliveredToOpener) {
-    window.close()
-    return true
-  }
+  // Retry close — first attempt often no-ops after OAuth redirects.
+  if (tryClosePopup()) return { closed: true, deliveredToOpener }
+  await new Promise((r) => window.setTimeout(r, 50))
+  if (tryClosePopup()) return { closed: true, deliveredToOpener }
+  await new Promise((r) => window.setTimeout(r, 150))
+  if (tryClosePopup()) return { closed: true, deliveredToOpener }
 
-  // Opener often null after Shopify OAuth — still try close; Admin will poll status.
-  window.close()
-  return false
+  return { closed: false, deliveredToOpener }
 }
