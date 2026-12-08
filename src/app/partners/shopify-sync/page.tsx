@@ -48,7 +48,7 @@ const steps = [
   {
     n: '04',
     title: 'Start the Shopify Sync trial',
-    body: `In Sales channels → offhrs, choose Start trial for Shopify Sync ($${SHOPIFY_SYNC_MONTHLY_CAD} CAD/month, ${PARTNER_TRIAL_LABEL}). Approve the plan in Shopify Admin. Billing runs through Shopify Billing on your Shopify invoice — not Stripe.`,
+    body: `In Sales channels → offhrs, choose Start trial for Shopify Sync ($${SHOPIFY_SYNC_MONTHLY_CAD} CAD/month, ${PARTNER_TRIAL_LABEL}) — this is the only paid plan. Approve the charge in Shopify Admin. Billing runs through Shopify Billing on your Shopify invoice — not Stripe. Cancel anytime with Disconnect (no support ticket or reinstall).`,
   },
   {
     n: '05',

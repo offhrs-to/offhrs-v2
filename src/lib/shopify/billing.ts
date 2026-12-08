@@ -75,18 +75,27 @@ const SUBSCRIPTION_BY_ID = `
   }
 `
 
-/** App Store listing / Admin URL slug (shopify.app.toml `handle`). */
+/**
+ * App handle used in Admin /charges/{handle}/pricing_plans and /apps/{handle}/…
+ * Partner Dashboard / Admin use `offhrs-1` (not the display name `offhrs`).
+ */
 export function shopifyAppHandle(): string {
-  return process.env.SHOPIFY_APP_HANDLE?.trim() || 'offhrs'
+  return process.env.SHOPIFY_APP_HANDLE?.trim() || 'offhrs-1'
 }
 
 /**
- * Shopify-hosted App Pricing plan picker.
+ * Shopify-hosted plan / billing page for this app.
  * https://admin.shopify.com/store/{store}/charges/{appHandle}/pricing_plans
  */
 export function shopifyAppPricingPlansUrl(shopDomain: string): string {
   const storeHandle = shopDomain.replace(/\.myshopify\.com$/i, '')
   return `https://admin.shopify.com/store/${storeHandle}/charges/${shopifyAppHandle()}/pricing_plans`
+}
+
+/** Merchant Admin → Settings → Bills (application charge history). */
+export function shopifyAdminBillsUrl(shopDomain: string): string {
+  const storeHandle = shopDomain.replace(/\.myshopify\.com$/i, '')
+  return `https://admin.shopify.com/store/${storeHandle}/settings/billing`
 }
 
 export function isShopifySyncPlanHandle(handle: string | null | undefined): boolean {

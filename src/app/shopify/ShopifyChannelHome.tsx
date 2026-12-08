@@ -50,6 +50,7 @@ type ChannelStatus = {
   products_admin_url?: string
   bulk_publications_url?: string
   pricing_plans_url?: string
+  bills_url?: string
   last_synced_at?: string | null
   plan_label?: string
   partner_business_name?: string | null
@@ -358,7 +359,7 @@ export function ShopifyChannelHome(props: Props) {
     } else if (billingQuery === 'free') {
       setFlash({
         tone: 'info',
-        text: 'Free plan selected. Choose offhrs sync under Manage / change plan to unlock listing sync.',
+        text: 'No paid Sync plan active. Tap Start trial to subscribe to Shopify Sync.',
       })
     } else if (billingQuery) {
       setFlash({ tone: 'info', text: `Billing status: ${decodeURIComponent(billingQuery)}` })
@@ -820,7 +821,7 @@ export function ShopifyChannelHome(props: Props) {
             <Layout.AnnotatedSection
               id="plan"
               title="Shopify Sync plan"
-              description="Billed on your Shopify invoice. Approve once to import published workshops into offhrs. Change plans anytime without reinstalling."
+              description="Single paid plan, billed on your Shopify invoice. Approve once to import workshops. Cancel anytime with Disconnect — no support ticket or reinstall."
             >
               <Card>
                 <BlockStack gap="300">
@@ -846,10 +847,24 @@ export function ShopifyChannelHome(props: Props) {
                     </InlineStack>
                   ) : null}
                   {shopLinked && billingActive ? (
-                    <Text as="p" variant="bodySm" tone="subdued">
-                      To change or re-approve the Sync charge, use Shopify Admin → Settings →
-                      Bills, or disconnect and connect again, then Start trial.
-                    </Text>
+                    <BlockStack gap="200">
+                      <InlineStack gap="200" wrap>
+                        {status?.pricing_plans_url ? (
+                          <Button url={status.pricing_plans_url} target="_top">
+                            Manage billing
+                          </Button>
+                        ) : null}
+                        {status?.bills_url ? (
+                          <Button url={status.bills_url} target="_blank">
+                            Application charge history
+                          </Button>
+                        ) : null}
+                      </InlineStack>
+                      <Text as="p" variant="bodySm" tone="subdued">
+                        Shopify Sync is the only plan. To cancel, use Disconnect above — charges also
+                        appear under Settings → Bills. No need to contact support or reinstall.
+                      </Text>
+                    </BlockStack>
                   ) : null}
                 </BlockStack>
               </Card>

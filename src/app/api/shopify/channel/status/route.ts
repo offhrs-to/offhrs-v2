@@ -9,6 +9,7 @@ import {
   shopifySyncAllowedForVendor,
   isShopifySyncCompedShop,
   refreshShopifyBillingFromAdmin,
+  shopifyAdminBillsUrl,
   shopifyAppPricingPlansUrl,
 } from '@/lib/shopify/billing'
 import { vendorHasFullLicensePlan } from '@/lib/partner-access'
@@ -222,6 +223,7 @@ export async function GET(request: NextRequest) {
     products_admin_url: shopifyAdminProductsUrl(shopRow.shop_domain),
     bulk_publications_url: shopifyAdminBulkPublicationsUrl(shopRow.shop_domain),
     pricing_plans_url: shopifyAppPricingPlansUrl(shopRow.shop_domain),
+    bills_url: shopifyAdminBillsUrl(shopRow.shop_domain),
     billing_status: billingStatus ?? 'none',
     billing_active: billingActive,
     billing_confirmed_at: shopRow.billing_confirmed_at,
